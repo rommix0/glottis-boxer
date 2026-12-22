@@ -1,0 +1,11 @@
+[package]
+name = "foldhash"
+version = "0.2.99"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "A stand-in for the crate of this name, over the standard library's hasher"
+publish = false
+
+[features]
+default = []
+std = []

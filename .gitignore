@@ -1,0 +1,5 @@
+/target
+/dist
+/vendor/*/target
+/vendor/*/Cargo.lock
+*.wav

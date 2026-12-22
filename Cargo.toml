@@ -1,0 +1,38 @@
+# the beatboxer, VST3 and CLAP; tools/build.py builds and bundles it
+[package]
+name = "glottis_boxer"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+authors = ["Anthony C. Bartman"]
+description = "Beatboxes the notes you play"
+repository = "https://github.com/rommix0/glottis-tts"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+egui = { version = "0.36", default-features = false }
+nice-plug = "0.4.2"
+# 0.6 brings in a crate under a licence that isn't allowed here
+nice-plug-egui = "=0.5.1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = { version = "0.13.2", default-features = false, features = ["resource_manager"] }
+
+# stand-ins and fixed copies, shared with Glottis Singer
+[patch.crates-io]
+clipboard-win = { path = "vendor/clipboard-win" }
+foldhash = { path = "vendor/foldhash" }
+unicode-ident = { path = "vendor/unicode-ident" }
+baseview = { path = "vendor/baseview" }				# unused keys reach the DAW (Windows), the window draws and closes (Linux)
+egui-baseview = { path = "vendor/egui-baseview" }
+nice-plug = { path = "vendor/nice-plug" }			# an export is known as one from its start (VST3)
+
+[profile.release]
+lto = true
+
+# the tests render sound, too slow to wait on unoptimized
+[profile.dev]
+opt-level = 3

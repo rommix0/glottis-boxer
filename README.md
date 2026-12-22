@@ -1,0 +1,35 @@
+![The Glottis Boxer plugin window: a column for each of the ten sounds, with a pad to play it, lit on the kick, over its knobs, and along the top the one mouth switch, humanize and output level](images/boxer.png)
+
+# <img src="images/logo.svg" alt="Glottis Boxer">
+
+A beatboxer to play from a keyboard: a VST3 and CLAP instrument for 64-bit Windows. Every sound is synthesized: breath and voice through a moving mouth filter, with no samples.
+
+| Key | Sound |
+|---|---|
+| 33 | Lip roll "brrr", as long as the key is held |
+| 34 | Tongue roll "trrr", as long as the key is held |
+| 36 (and 35) | Kick |
+| 37, 39 | Lip pop, low and high |
+| 38 | "Kh" snare |
+| 40 | "Pff" snare |
+| 42, 44 | Closed hat |
+| 46 | Open hat |
+| 41, 43, 45, 47 | Tom, low to high |
+| 48 to 96 | Throat bass "byah", held as long as the key, an octave under it; the pitch wheel bends it 2 semitones |
+
+- With "One mouth" on, each hit cuts off the one before it. Hits within 10 ms of each other sound together.
+- "Humanize" sets how much hits differ in level, length and pitch. At 0 only the noise itself differs.
+- The rolls have a speed knob in place of a decay. A short press still plays three taps.
+- A knob takes effect at the next hit. Double-click a knob to put it back, hold shift to turn it finely.
+- The recipes behind the sounds are in `src/kit.rs`.
+
+## Build
+
+- `cargo test` runs the tests.
+- `python tools/build.py` builds the plugin into `dist/`.
+- `python tools/check_plugin.py [out.wav]` loads the built plugin as a DAW would and checks what it plays (needs NumPy).
+- `cargo run --example render -- out.wav "B.t.K.t." 96` renders a pattern without a DAW.
+
+To install, copy `dist/Glottis Boxer.vst3` to `C:\Program Files\Common Files\VST3`, or `dist/Glottis Boxer.clap` to `C:\Program Files\Common Files\CLAP`.
+
+Licensed under MIT or Apache-2.0. The crates inside are listed in `dist/Glottis Boxer licences.txt`.
