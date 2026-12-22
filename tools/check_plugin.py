@@ -3,14 +3,16 @@
 usage: python tools/check_plugin.py [out.wav]
 """
 import ctypes as c
+import json
 import sys
 import time
 import wave
-from pathlib import Path
 
 import numpy as np
 
-DIST = Path(__file__).resolve().parent.parent / 'dist'
+from build import CONTENTS, OUT, SYSTEM, VST3_BINARY
+
+CLAP = OUT / 'Glottis Boxer.clap'
 P, U32, I32, F64, BOOL, STR = c.c_void_p, c.c_uint32, c.c_int32, c.c_double, c.c_bool, c.c_char_p
 BLOCK = 512
 NOTE_ON, NOTE_OFF = 0, 1
@@ -48,7 +50,7 @@ Params = struct('Params', ('count', c.CFUNCTYPE(U32, P)))
 def play(library, rate, notes, seconds):
     """notes: (sample, key, velocity), velocity 0 to let go. Returns the left channel, the latency and the load."""
     entry = Entry.in_dll(library, 'clap_entry')
-    assert entry.init(str(DIST).encode())
+    assert entry.init(str(CLAP).encode())
     factory = c.cast(entry.factory(b'clap.plugin-factory'), c.POINTER(Factory))
     assert factory.contents.count(factory) == 1
     about = c.cast(factory.contents.describe(factory, 0), c.POINTER(Descriptor)).contents
@@ -92,8 +94,46 @@ def beat(rate):
     return notes + [(int(24 * step), 57, 100 / 127), (int(25.4 * step), 57, 0)]
 
 
+FactoryInfo = struct('FactoryInfo', ('vendor', c.c_char * 64), ('url', c.c_char * 256), ('email', c.c_char * 128),
+                     ('flags', I32))
+ClassInfo = struct('ClassInfo', ('id', c.c_ubyte * 16), ('cardinality', I32), ('category', c.c_char * 32),
+                   ('name', c.c_char * 64), ('flags', U32), ('kinds', c.c_char * 128), ('vendor', c.c_char * 64),
+                   ('version', c.c_char * 64), ('sdk', c.c_char * 64))
+FACTORY_2 = bytes.fromhex('0007B650F24B4C0BA464EDB9F00B2ABB')  # the factory that tells more of its classes
+
+
+def check_vst3():
+    """Load the VST3 and hold its manifest against what it says itself."""
+    vst3 = c.CDLL(str(CONTENTS / VST3_BINARY))
+    if SYSTEM == 'windows':
+        assert vst3.InitDll()
+    else:
+        assert vst3.ModuleEntry(P(vst3._handle))
+    vst3.GetPluginFactory.restype = P
+    # Windows keeps the first half of an id in another order
+    order = [3, 2, 1, 0, 5, 4, 7, 6, *range(8, 16)] if SYSTEM == 'windows' else range(16)
+    factory, first = P(), vst3.GetPluginFactory()
+    ask = c.CFUNCTYPE(I32, P, P, P)(c.cast(c.cast(first, c.POINTER(P))[0], c.POINTER(P))[0])
+    assert ask(first, bytes(FACTORY_2[i] for i in order), c.addressof(factory)) == 0
+    table = c.cast(c.cast(factory, c.POINTER(P))[0], c.POINTER(P))
+    about, plugin = FactoryInfo(), ClassInfo()
+    assert c.CFUNCTYPE(I32, P, P)(table[3])(factory, c.addressof(about)) == 0
+    assert c.CFUNCTYPE(I32, P)(table[4])(factory) == 1
+    assert c.CFUNCTYPE(I32, P, I32, P)(table[7])(factory, 0, c.addressof(plugin)) == 0
+    manifest = json.loads((CONTENTS / 'Resources' / 'moduleinfo.json').read_text('utf-8'))
+    told, [entry] = manifest['Factory Info'], manifest['Classes']
+    text = [told['Vendor'], told['URL'], told['E-Mail'], entry['Category'], entry['Name'], '|'.join(entry['Sub Categories']),
+            entry['Vendor'], entry['Version'], entry['SDKVersion']]
+    own = [about.vendor, about.url, about.email, plugin.category, plugin.name, plugin.kinds, plugin.vendor,
+           plugin.version, plugin.sdk]
+    assert text == [x.decode() for x in own], (text, own)
+    assert entry['CID'] == bytes(plugin.id[i] for i in order).hex().upper()
+    assert (entry['Class Flags'], entry['Cardinality']) == (plugin.flags, plugin.cardinality)
+    print('the VST3 answers with its one instrument, as its manifest says')
+
+
 def main():
-    library = c.CDLL(str(DIST / 'Glottis Boxer.clap'))
+    library = c.CDLL(str(CLAP))
     for rate in (44100, 48000, 96000):
         hit = 1000
         y, latency, _ = play(library, rate, [(hit, 38, 0.8)], 0.5)
@@ -107,14 +147,7 @@ def main():
             with wave.open(sys.argv[1], 'wb') as w:
                 w.setparams((1, 2, rate, 0, 'NONE', ''))
                 w.writeframes((y * 32767).astype('<i2').tobytes())
-    vst3 = c.WinDLL(str(DIST / 'Glottis Boxer.vst3/Contents/x86_64-win/Glottis Boxer.vst3'))
-    vst3.InitDll()
-    vst3.GetPluginFactory.restype = P
-    factory = vst3.GetPluginFactory()
-    # the fifth function of the factory's table counts the classes in it
-    table = c.cast(c.cast(factory, c.POINTER(P))[0], c.POINTER(P))
-    assert c.CFUNCTYPE(I32, P)(table[4])(factory) == 1
-    print('the VST3 answers with its one instrument')
+    check_vst3()
 
 
 if __name__ == '__main__':
