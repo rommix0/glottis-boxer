@@ -11,13 +11,15 @@ use egui::{
 };
 #[cfg(target_os = "linux")]
 use egui::epaint::text::VariationCoords;
+use serde::{Deserialize, Serialize};
 
 const fn rgb(hex: u32) -> Color32 { Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8) }
 
 const TEXT_CONTRAST: f32 = 4.5;		// the least between text and what it is on
 
 // how the person wants the window to look
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Look {
 	pub is_light: bool,
 	pub accent:   Option<[u8; 3]>,	// the controls' colour, None for the mode's own

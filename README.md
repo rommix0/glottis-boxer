@@ -1,4 +1,4 @@
-![The Glottis Boxer plugin window: a column for each of the ten sounds, with a pad to play it, lit on the kick, over its knobs, and along the top the one mouth switch, humanize and output level](images/boxer.png)
+![The Glottis Boxer plugin window: a column for each of the ten sounds, with a pad to play it, lit on the kick, over its knobs, and along the top the one mouth switch, humanize, output level and colors](images/boxer.png)
 
 # <img src="images/logo.svg" alt="Glottis Boxer">
 
@@ -21,6 +21,7 @@ A beatboxer to play from a keyboard: a VST3 and CLAP instrument for 64-bit Windo
 - "Humanize" sets how much hits differ in level, length and pitch. At 0 only the noise itself differs.
 - The rolls have a speed knob in place of a decay. A short press still plays three taps.
 - A knob takes effect at the next hit. Double-click a knob to put it back, hold shift to turn it finely.
+- The button at the top right picks dark or light and the color of the controls. The choice is yours and not the project's: it is kept in `%APPDATA%\Glottis Boxer\look.json`.
 - The recipes behind the sounds are in `src/kit.rs`.
 
 ## Build

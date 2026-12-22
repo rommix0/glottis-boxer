@@ -5,6 +5,7 @@ THE WINDOW
 a column for each sound: a pad to hear it, lit when it plays, over its knobs.
 
 */
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -20,6 +21,7 @@ use nice_plug_egui::{
 use crate::Pads;
 use crate::kit::{ALL, SOUNDS, Sound};
 use crate::params::BoxerParams;
+use crate::look::{self, LookMenu};
 use crate::{about, theme, widgets};
 
 const SIZE:   (f32, f32) = (1240.0, 680.0);
@@ -35,6 +37,7 @@ pub struct BoxerApp {
 	fonts:   egui::FontDefinitions,
 	context: Option<GuiContext>,	// from build() on
 	lights:  [f32; SOUNDS],
+	look:    LookMenu,
 }
 
 #[cfg(windows)]
@@ -56,7 +59,7 @@ fn system_dpi() -> u32 {
 }
 
 pub fn create(params: Arc<BoxerParams>, pads: Arc<Pads>) -> Option<EguiEditor<BoxerApp>> {
-	let app = BoxerApp::new(params, pads)?;
+	let app = BoxerApp::new(params, pads, look::file())?;
 	let size: PhysicalSize<u32> = LogicalSize::new(SIZE.0, SIZE.1).to_physical(system_dpi() as f64 / 96.0);
 	let resize = ResizeHint { can_resize: false, ..ResizeHint::default() };
 	let settings = EguiNiceSettings::new().with_tile("Glottis Boxer").with_resize_hint(resize);
@@ -68,7 +71,7 @@ impl NiceEguiApp for BoxerApp {
 		&mut self, ctx: egui::Context, context: GuiContext, _frame: &mut Frame
 	) -> Result<(), baseview::HandlerError> {
 		ctx.set_fonts(self.fonts.clone());
-		theme::apply(&ctx, &theme::Look::default());
+		self.look.load(&ctx);
 		self.context = Some(context);
 		Ok(())
 	}
@@ -97,8 +100,9 @@ fn keys_of(sound: Sound) -> &'static str {
 }
 
 impl BoxerApp {
-	fn new(params: Arc<BoxerParams>, pads: Arc<Pads>) -> Option<BoxerApp> {
-		Some(BoxerApp { params, pads, fonts: theme::fonts()?, context: None, lights: [0.0; SOUNDS] })
+	fn new(params: Arc<BoxerParams>, pads: Arc<Pads>, look_file: Option<PathBuf>) -> Option<BoxerApp> {
+		let look = LookMenu::new(look_file);
+		Some(BoxerApp { params, pads, fonts: theme::fonts()?, context: None, lights: [0.0; SOUNDS], look })
 	}
 
 	fn draw(&mut self, ui: &mut Ui, setter: &ParamSetter) {
@@ -117,7 +121,7 @@ impl BoxerApp {
 		}
 	}
 
-	fn draw_top(&self, ui: &mut Ui, rect: Rect, setter: &ParamSetter) {
+	fn draw_top(&mut self, ui: &mut Ui, rect: Rect, setter: &ParamSetter) {
 		let colors = theme::colors(ui);
 		ui.painter().rect_filled(rect, 0.0, colors.bar);
 		ui.painter().hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, colors.border));
@@ -126,7 +130,9 @@ impl BoxerApp {
 		let place = |right: f32, width: f32| Rect::from_center_size(
 			pos2(right - width / 2.0, middle), vec2(width, widgets::CONTROL_HEIGHT)
 		);
-		let mut right = rect.right() - 20.0;
+		let look = place(rect.right() - 20.0, look::BUTTON_WIDTH);
+		self.look.button(ui, look);
+		let mut right = look.left() - 24.0;
 		for (name, param) in [("OUT", &self.params.volume), ("HUMANIZE", &self.params.humanize)] {
 			let slider = place(right, 130.0);
 			widgets::small_slider(ui, slider, setter, param, param.default_plain_value());
@@ -177,7 +183,7 @@ mod tests {
 	use crate::test_host::TestHost;
 	use crate::test_screen::Screen;
 
-	fn app() -> BoxerApp { BoxerApp::new(Arc::default(), Arc::default()).unwrap() }
+	fn app() -> BoxerApp { BoxerApp::new(Arc::default(), Arc::default(), None).unwrap() }
 
 	#[test]
 	fn a_pad_plays_its_sound_and_lights_up() {
@@ -207,6 +213,21 @@ mod tests {
 		screen.press(link, true, draw);
 		screen.press(link, false, draw);
 		assert_eq!(screen.opened().as_deref(), Some(env!("CARGO_PKG_REPOSITORY")));
+	}
+
+	#[test]
+	fn the_whole_window_turns_light() {
+		let (mut app, host) = (app(), TestHost::new());
+		let mut screen = Screen::new(SIZE.0, SIZE.1, 1.5);
+		let draw: &mut dyn FnMut(&mut Ui) = &mut |ui| app.draw(ui, &ParamSetter::new(&*host));
+		screen.click(pos2(1198.0, 30.0), draw);
+		screen.click(screen.place_of("Light").unwrap(), draw);
+		// the menu fades in
+		for _ in 0..30 { screen.frame(vec![], draw); }
+		screen.save(std::path::Path::new("target/window_light.ppm"));
+		let mut background = None;
+		screen.frame(vec![], &mut |ui| background = Some(theme::colors(ui).background));
+		assert_eq!(background, Some(theme::Look { is_light: true, accent: None }.colors().background));
 	}
 
 	#[test]

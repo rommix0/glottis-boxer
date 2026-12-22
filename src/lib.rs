@@ -12,6 +12,7 @@ pub mod kit;
 mod about;
 mod editor;
 mod emblem;
+mod look;
 mod params;
 mod resample;
 mod sound;
