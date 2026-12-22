@@ -556,7 +556,7 @@ impl<A: App> WindowHandler for EguiWindow<A> {
             return Ok(());
         }
 
-        let (egui_input, logical_size) = {
+        let egui_input = {
             let mut egui_input = self.egui_input.borrow_mut();
             egui_input.time = Some(self.start_time.elapsed().as_secs_f64());
 
@@ -573,7 +573,7 @@ impl<A: App> WindowHandler for EguiWindow<A> {
             );
 
             egui_input.screen_rect = Some(screen_rect);
-            (egui_input.take(), logical_size)
+            egui_input.take()
         };
 
         // Re-use the allocations from the previous output.
@@ -607,11 +607,7 @@ impl<A: App> WindowHandler for EguiWindow<A> {
 
             inner.egui_ctx.set_zoom_factor(new_zoom);
             inner.user_app.zoom_factor_changed(new_zoom);
-
-            new_size = Some(Size::Logical(LogicalSize::new(
-                (logical_size.width * new_zoom) as f64,
-                (logical_size.height * new_zoom) as f64,
-            )));
+            // CHANGED in this copy: the window keeps its size. it is the zoom that follows the window
         }
 
         for command in viewport_output.commands.iter() {

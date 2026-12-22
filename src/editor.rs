@@ -11,7 +11,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 use egui::{Align2, Rect, Sense, Stroke, StrokeKind, Ui, WidgetInfo, WidgetType, pos2, vec2};
 use nice_plug::context::gui::GuiContext;
-use nice_plug::editor::ResizeHint;
+use nice_plug::editor::{ResizeHint, SizeConstraints};
 use nice_plug::editor::dpi::{LogicalSize, PhysicalSize};
 use nice_plug::prelude::*;
 use nice_plug_egui::{
@@ -25,11 +25,13 @@ use crate::look::{self, LookMenu};
 use crate::{about, theme, widgets};
 
 const SIZE:   (f32, f32) = (1240.0, 680.0);
+const SMALLEST: f32 = 0.5;	// of that
 const REDRAW: Duration = Duration::from_millis(33);		// for the lit pads and automation
 const BAR:    f32 = 60.0;
 const GAP:    f32 = 12.0;
 const PAD:    f32 = 84.0;
-const KNOB_STEP: f32 = widgets::KNOB_HEIGHT + 5.0;
+const KNOBS:  f32 = 5.0;	// in the fullest column
+const END:    f32 = 17.0;	// under a column's last knob
 const FADE:   f32 = 0.08;	// of a pad's light, each frame
 
 pub struct BoxerApp {
@@ -39,6 +41,8 @@ pub struct BoxerApp {
 	context: Option<GuiContext>,	// from build() on
 	lights:  [f32; SOUNDS],
 	look:    LookMenu,
+	is_sized: bool,				// the window's size is known
+	wanted:  Option<(f32, f32)>,	// the size it is to have, until that is asked for
 }
 
 #[cfg(windows)]
@@ -59,12 +63,21 @@ fn system_dpi() -> u32 {
 	setting().unwrap_or(96)
 }
 
+// in pixels: the DAW asks for the size before there is a window to know its display's scale
+fn first_size() -> PhysicalSize<u32> { LogicalSize::new(SIZE.0, SIZE.1).to_physical(system_dpi() as f64 / 96.0) }
+
 pub fn create(params: Arc<BoxerParams>, pads: Arc<Pads>) -> Option<EguiEditor<BoxerApp>> {
 	let app = BoxerApp::new(params, pads, look::file())?;
-	let size: PhysicalSize<u32> = LogicalSize::new(SIZE.0, SIZE.1).to_physical(system_dpi() as f64 / 96.0);
-	let resize = ResizeHint { can_resize: false, ..ResizeHint::default() };
+	let min_size = Some(LogicalSize::new(SIZE.0 * SMALLEST, SIZE.1 * SMALLEST));
+	let resize = ResizeHint {
+		can_resize: true,
+		can_resize_horizontally: true,
+		can_resize_vertically: true,
+		size_constraints: SizeConstraints::Logical { min_size, max_size: None },
+		..ResizeHint::default()
+	};
 	let settings = EguiNiceSettings::new().with_tile("Glottis Boxer").with_resize_hint(resize);
-	create_egui_editor(EguiEditorState::from_size(size, 1.0), RepaintNotifier::new(), settings, app)
+	create_egui_editor(EguiEditorState::from_size(first_size(), 1.0), RepaintNotifier::new(), settings, app)
 }
 
 impl NiceEguiApp for BoxerApp {
@@ -73,13 +86,22 @@ impl NiceEguiApp for BoxerApp {
 	) -> Result<(), baseview::HandlerError> {
 		ctx.set_fonts(self.fonts.clone());
 		self.look.load(&ctx);
+		self.is_sized = false;
+		self.wanted = *self.params.window.lock().unwrap();
 		self.context = Some(context);
 		Ok(())
 	}
 
+	fn resized(&mut self, size: baseview::WindowSize) {
+		// not the size it opens at, before it gets the saved one
+		if !self.is_sized || self.wanted.is_some() { return; }
+		let (now, first) = (size.physical.cast::<f32>(), first_size().cast::<f32>());
+		*self.params.window.lock().unwrap() = Some((now.width / first.width, now.height / first.height));
+	}
+
 	fn ui(&mut self, ui: &mut Ui, frame: &mut Frame) {
 		let Some(context) = self.context.clone() else { return };
-		self.draw(ui, &context.param_setter());
+		if self.fill_window(ui.ctx()) { self.draw(ui, &context.param_setter()); }
 		frame.set_key_capture(KeyCapture::IgnoreAll);
 		ui.ctx().request_repaint_after(REDRAW);
 	}
@@ -103,7 +125,23 @@ fn keys_of(sound: Sound) -> &'static str {
 impl BoxerApp {
 	fn new(params: Arc<BoxerParams>, pads: Arc<Pads>, look_file: Option<PathBuf>) -> Option<BoxerApp> {
 		let look = LookMenu::new(look_file);
-		Some(BoxerApp { params, pads, fonts: theme::fonts()?, context: None, lights: [0.0; SOUNDS], look })
+		Some(BoxerApp { params, pads, fonts: theme::fonts()?, context: None, lights: [0.0; SOUNDS], look, is_sized: false, wanted: None })
+	}
+
+	// scale everything to the window, whatever size it has: the person's, or one a DAW holds it to.
+	// false in the first frame, which doesn't know the window's size yet
+	fn fill_window(&mut self, ctx: &egui::Context) -> bool {
+		if !std::mem::replace(&mut self.is_sized, true) { return false; }
+		// the DAW opens the window at the size it had before the project was loaded: ask for the one saved with it
+		if let Some((width, height)) = self.wanted.take() {
+			let size = first_size().cast::<f32>();
+			let size = vec2(size.width * width, size.height * height) / ctx.pixels_per_point();
+			ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+		}
+		let size = ctx.content_rect().size();
+		let fit = (size.x / SIZE.0).min(size.y / SIZE.1);
+		if fit > 0.0 && (fit - 1.0).abs() > 0.0005 { ctx.set_zoom_factor(ctx.zoom_factor() * fit); }
+		true
 	}
 
 	fn draw(&mut self, ui: &mut Ui, setter: &ParamSetter) {
@@ -141,7 +179,7 @@ impl BoxerApp {
 			right = caption.left() - 24.0;
 		}
 		widgets::switch(ui, place(right, 210.0), setter, &self.params.one_mouth, ["Overlap", "One mouth"])
-			.on_hover_text("With one mouth, each hit cuts off the one before it");
+			.on_hover_text("With one mouth, only one sound plays at a time. Of keys struck together the lowest wins");
 	}
 
 	fn draw_sound(&self, ui: &Ui, rect: Rect, sound: Sound, setter: &ParamSetter) {
@@ -150,15 +188,16 @@ impl BoxerApp {
 		let length = if sound.roll_speed().is_some() { "Speed" } else { "Decay" };
 		let mut knobs = vec![("Level", &params.level), (length, &params.decay), ("Bright", &params.bright)];
 		if sound.has_pitch() { knobs.extend([("Tune", &params.tune), ("Weight", &params.weight)]); }
-		// it ends under its last knob
-		let rect = rect.with_max_y(rect.top() + PAD + knobs.len() as f32 * KNOB_STEP + GAP + 5.0);
+		// a tall window has more room between the knobs. the column ends under its last one
+		let step = (rect.height() - PAD - END) / KNOBS;
+		let rect = rect.with_max_y(rect.top() + PAD + knobs.len() as f32 * step + END);
 		ui.painter().rect(rect, 10.0, colors.panel, Stroke::new(1.0, colors.border), StrokeKind::Inside);
 		self.draw_pad(ui, rect.with_max_y(rect.top() + PAD).shrink(8.0), sound);
 		let mut y = rect.top() + PAD + 6.0;
 		for (label, param) in knobs {
 			let place = Rect::from_min_size(pos2(rect.left(), y), vec2(rect.width(), widgets::KNOB_HEIGHT));
 			widgets::knob(ui, place, setter, param, label);
-			y += KNOB_STEP;
+			y += step;
 		}
 	}
 

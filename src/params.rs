@@ -6,6 +6,7 @@ the same five controls for every sound, and a few for all of them. a hit takes
 its sound's settings as it starts.
 
 */
+use std::sync::Mutex;
 use nice_plug::prelude::*;
 use crate::engine::{Setting, Settings};
 use crate::kit::Sound;
@@ -64,6 +65,8 @@ impl SoundParams {
 
 #[derive(Params)]
 pub struct BoxerParams {
+	#[persist = "window"]
+	pub window: Mutex<Option<(f32, f32)>>,	// the window's width and height as it was left, 1 for as it first opens
 	#[nested(id_prefix = "kick", group = "Kick")]
 	pub kick:   SoundParams,
 	#[nested(id_prefix = "pop", group = "Pop")]
@@ -95,6 +98,7 @@ pub struct BoxerParams {
 impl Default for BoxerParams {
 	fn default() -> BoxerParams {
 		BoxerParams {
+			window: Mutex::new(None),
 			kick:   SoundParams::new(Sound::Kick),
 			pop:    SoundParams::new(Sound::Pop),
 			closed: SoundParams::new(Sound::Closed),

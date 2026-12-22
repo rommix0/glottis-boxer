@@ -15,7 +15,7 @@ use crate::sound::{BUZZES, Noise, Shelf, follow};
 const HITS: usize = 8;				// that can sound at once
 const PER_MS: f64 = ENGINE_RATE / 1000.0;
 const COEF_STEP: usize = 16;		// samples between two looks at the mouth's path
-const TOGETHER_MS: f64 = 10.0;		// hits this close are one hit of several sounds, and don't cut each other
+const TOGETHER_MS: f64 = 10.0;		// of keys this close, one mouth plays the lowest: a kick and not its hat
 const CUT_MS: f64 = 5.0;
 const CUT_LOWS_MS: f64 = 25.0;		// slow enough not to click
 const TAPPED_ROLL_MS: f64 = 600.0;
@@ -157,8 +157,6 @@ struct Hit {
 	cut:     Option<usize>,		// the age at which another hit took the mouth
 }
 
-fn is_older(age: usize) -> bool { age as f64 > TOGETHER_MS * PER_MS }
-
 fn bell(ms: f64, decay: f64) -> f64 { (-(ms / decay).powi(2)).exp() }
 
 fn breath(air: Option<Air>, ms: f64, stretch: f64) -> f64 {
@@ -262,6 +260,7 @@ pub struct Engine {
 	noise:  Noise,
 	hits:   [Option<Hit>; HITS],
 	rolls:  [Option<Roll>; 2],		// the lips can roll and the tongue
+	last:   Option<(u8, usize)>,	// the key that last struck, and how many samples ago
 }
 impl Default for Engine {
 	fn default() -> Engine {
@@ -273,6 +272,7 @@ impl Default for Engine {
 			noise: Noise::new(),
 			hits: [const { None }; HITS],
 			rolls: [const { None }; 2],
+			last: None,
 		}
 	}
 }
@@ -282,11 +282,15 @@ impl Engine {
 		self.noise = Noise::new();
 		self.hits = [const { None }; HITS];
 		self.rolls = [const { None }; 2];
+		self.last = None;
 	}
 
-	// a key goes down. returns the sound it plays. velocity is 0 to 1
+	// a key goes down. returns the sound it plays, if it does. velocity is 0 to 1
 	pub fn press(&mut self, key: u8, velocity: f64) -> Option<Sound> {
 		let (sound, pitch) = Sound::on_key(key)?;
+		let is_beaten = |(last, age): (u8, usize)| last < key && age as f64 <= TOGETHER_MS * PER_MS;
+		if self.settings.one_mouth && self.last.is_some_and(is_beaten) { return None; }
+		self.last = Some((key, 0));
 		self.start(sound, pitch, velocity, Some(key));
 		Some(sound)
 	}
@@ -317,9 +321,7 @@ impl Engine {
 	fn start(&mut self, sound: Sound, pitch: f64, velocity: f64, key: Option<u8>) {
 		if self.settings.one_mouth {
 			self.cut(|_| true);
-			for place in &mut self.rolls {
-				if place.as_ref().is_some_and(|roll| is_older(roll.age)) { *place = None; }
-			}
+			self.rolls = [const { None }; 2];
 		}
 		if sound.roll_speed().is_none() { return self.strike(sound, pitch, velocity, key); }
 		let place = (sound == Sound::TongueRoll) as usize;
@@ -327,8 +329,12 @@ impl Engine {
 	}
 
 	fn cut(&mut self, is_cut: impl Fn(&Hit) -> bool) {
-		for hit in self.hits.iter_mut().flatten() {
-			if is_cut(hit) && is_older(hit.age) && hit.cut.is_none() { hit.cut = Some(hit.age); }
+		for place in &mut self.hits {
+			let Some(hit) = place else { continue };
+			if hit.cut.is_some() || !is_cut(hit) { continue; }
+			hit.cut = Some(hit.age);
+			// it has not made a sound yet
+			if hit.age == 0 { *place = None; }
 		}
 	}
 
@@ -412,6 +418,7 @@ impl Engine {
 	// the next sample, at ENGINE_RATE
 	pub fn step(&mut self) -> f32 {
 		self.roll();
+		if let Some((_, age)) = &mut self.last { *age += 1; }
 		let mut y = 0.0;
 		for place in &mut self.hits {
 			let Some(hit) = place else { continue };
@@ -503,12 +510,39 @@ mod tests {
 	}
 
 	#[test]
-	fn hits_struck_together_sound_together() {
-		let mut engine = Engine::default();
-		engine.press(36, 0.8);
-		engine.press(42, 0.8);
-		assert!(engine.hits.iter().flatten().all(|hit| hit.cut.is_none()));
-		assert_eq!(engine.hits.iter().flatten().count(), 2);
+	fn one_mouth_makes_one_sound_at_a_time() {
+		const KEYS: [u8; 13] = [33, 34, 36, 37, 38, 40, 41, 42, 45, 46, 47, 50, 60];
+		let try_after = |first: u8| {
+			for second in KEYS {
+				// from the same moment to long after, and at every point of a roll's tap
+				for gap in [0.0, 1.0, 3.0, 9.0, 11.0, 30.0, 47.0, 52.0, 93.0, 140.0, 300.0] {
+					let mut engine = Engine::default();
+					engine.press(first, 0.8);
+					play(&mut engine, gap);
+					engine.press(second, 0.8);
+					play(&mut engine, CUT_LOWS_MS + 2.0);
+					let keys: Vec<_> = engine.hits.iter().flatten().filter(|hit| hit.cut.is_none()).map(|hit| hit.key).collect();
+					let sounding = engine.hits.iter().flatten().filter(|hit| hit.key != keys[0]).count();
+					assert_eq!((keys.len(), sounding), (1, 0), "{} then {} after {} ms: {:?}", first, second, gap, keys);
+					assert!(engine.rolls.iter().flatten().all(|roll| roll.key == keys[0]));
+				}
+			}
+		};
+		std::thread::scope(|scope| for first in KEYS { scope.spawn(move || try_after(first)); });
+	}
+
+	#[test]
+	fn a_kick_and_a_hat_on_one_step_are_a_kick() {
+		for keys in [[36, 42], [42, 36]] {
+			let mut engine = Engine::default();
+			let lit = keys.map(|key| engine.press(key, 0.8));
+			assert_eq!(engine.hits.iter().flatten().map(|hit| hit.sound).collect::<Vec<_>>(), [Sound::Kick]);
+			assert!(lit.contains(&Some(Sound::Kick)));
+			engine.settings.one_mouth = false;
+			engine.reset();
+			for key in keys { engine.press(key, 0.8); }
+			assert_eq!(engine.hits.iter().flatten().filter(|hit| hit.cut.is_none()).count(), 2);
+		}
 	}
 
 	#[test]

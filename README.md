@@ -17,10 +17,11 @@ A beatboxer to play from a keyboard: a VST3 and CLAP instrument for 64-bit Windo
 | 41, 43, 45, 47 | Tom, low to high |
 | 48 to 96 | Throat bass "byah", held as long as the key, an octave under it; the pitch wheel bends it 2 semitones |
 
-- With "One mouth" on, each hit cuts off the one before it. Hits within 10 ms of each other sound together.
+- With "One mouth" on, only one sound plays at a time: each hit cuts off the one before it, and of keys struck within 10 ms of each other only the lowest plays, so a kick wins over a hat on the same step. Pick "Overlap" to hear both.
 - "Humanize" sets how much hits differ in level, length and pitch. At 0 only the noise itself differs.
 - The rolls have a speed knob in place of a decay. A short press still plays three taps.
 - A knob takes effect at the next hit. Double-click a knob to put it back, hold shift to turn it finely.
+- Drag the window's edge or corner to resize it: everything in it scales along, and the size is saved with the project.
 - The button at the top right picks dark or light and the color of the controls. The choice is yours and not the project's: it is kept in `%APPDATA%\Glottis Boxer\look.json`.
 - The recipes behind the sounds are in `src/kit.rs`.
 
@@ -29,6 +30,7 @@ A beatboxer to play from a keyboard: a VST3 and CLAP instrument for 64-bit Windo
 - `cargo test` runs the tests.
 - `python tools/build.py` builds the plugin into `dist/`.
 - `python tools/check_plugin.py [out.wav]` loads the built plugin as a DAW would and checks what it plays (needs NumPy).
+- `python tools/check_window.py [folder]` opens the built plugin's window at the scales DAWs use and checks that it is filled (needs NumPy and Pillow).
 - `cargo run --example render -- out.wav "B.t.K.t." 96` renders a pattern without a DAW.
 
 To install, copy `dist/Glottis Boxer.vst3` to `C:\Program Files\Common Files\VST3`, or `dist/Glottis Boxer.clap` to `C:\Program Files\Common Files\CLAP`.
