@@ -19,6 +19,8 @@ mod sound;
 mod theme;
 mod widgets;
 #[cfg(test)]
+mod mouth;
+#[cfg(test)]
 mod test_host;
 #[cfg(test)]
 mod test_screen;

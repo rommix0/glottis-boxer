@@ -8,13 +8,12 @@ is cut short: there is only one mouth.
 
 */
 use std::f64::consts::{PI, TAU};
-use crate::filter::{Coefs, ENGINE_RATE, Filter, Shape};
-use crate::kit::{Air, Recipe, SOUNDS, Shapes, Sound, Tail, recipe};
+use crate::filter::{Coefs, ENGINE_RATE, Filter, Movements, STEP};
+use crate::kit::{Air, Move, Recipe, SOUNDS, Sound, Tail, recipe};
 use crate::sound::{BUZZES, Noise, Shelf, follow};
 
 const HITS: usize = 8;				// that can sound at once
 const PER_MS: f64 = ENGINE_RATE / 1000.0;
-const COEF_STEP: usize = 16;		// samples between two looks at the mouth's path
 const TOGETHER_MS: f64 = 10.0;		// of keys this close, one mouth plays the lowest: a kick and not its hat
 const CUT_MS: f64 = 5.0;
 const CUT_LOWS_MS: f64 = 25.0;		// slow enough not to click
@@ -67,8 +66,8 @@ struct Throat {
 	closing: f64,		// ms
 }
 impl Throat {
-	fn new(hz: f64, velocity: f64, closing: f64, loose: f64, shapes: &Shapes, noise: &mut Noise) -> Throat {
-		let start = shapes.throat[0].1.coefs();
+	fn new(hz: f64, velocity: f64, closing: f64, loose: f64, movements: &Movements, noise: &mut Noise) -> Throat {
+		let start = movements.of(Move::Byah).at(0);
 		Throat {
 			filter: Filter::default(),
 			from: start,
@@ -90,23 +89,13 @@ impl Throat {
 		self.release.map_or(0.0, |at| ((ms - at) / self.closing).clamp(0.0, 1.0))
 	}
 
-	fn shape(&self, ms: f64, shapes: &Shapes) -> Shape {
-		let path = &shapes.throat;
-		let after = path.iter().position(|p| p.0 > ms).unwrap_or(path.len());
-		let shape = if after == path.len() {
-			path[after - 1].1
-		} else {
-			let ((t0, a), (t1, b)) = (&path[after - 1], &path[after]);
-			a.mix(b, (ms - t0) / (t1 - t0))
-		};
-		shape.mix(&shapes.closing, self.shut(ms))
-	}
-
-	fn step(&mut self, age: usize, bend: f64, weight: f64, shapes: &Shapes, noise: &mut Noise) -> f64 {
+	fn step(&mut self, age: usize, bend: f64, weight: f64, movements: &Movements, noise: &mut Noise) -> f64 {
 		let ms = age as f64 / PER_MS;
-		if age % COEF_STEP == 0 {
+		if age % STEP == 0 {
 			self.from = self.to;
-			self.to = self.shape(ms + COEF_STEP as f64 / PER_MS, shapes).coefs();
+			let next = movements.of(Move::Byah).at(age / STEP + 1);
+			let shut = self.shut(ms + STEP as f64 / PER_MS);
+			self.to = next.mix(&movements.of(Move::Closing).at(0), shut);
 		}
 		let shut = self.shut(ms);
 		// scoop up, peak early, settle on the note, and fall away at the end
@@ -128,7 +117,7 @@ impl Throat {
 		let buzz = effort * BUZZES.loud.at(self.phase, hz) + (1.0 - effort) * BUZZES.gentle.at(self.phase, hz);
 		let breath = 0.05 * noise.normal() * (1.0 + (TAU * self.phase).cos()) * (1.3 - effort);
 		let folds = 1.0 + growl * (PI * self.phase).cos();
-		let coefs = self.from.mix(&self.to, (age % COEF_STEP) as f64 / COEF_STEP as f64);
+		let coefs = self.from.mix(&self.to, (age % STEP) as f64 / STEP as f64);
 		let voice = self.filter.step(1.6 * (buzz * folds * self.level + breath) * level, &coefs);
 		1.8 * (voice + weight * (PI * self.phase).sin() * level)
 	}
@@ -167,28 +156,21 @@ fn breath(air: Option<Air>, ms: f64, stretch: f64) -> f64 {
 }
 
 impl Hit {
-	fn shape(&self, ms: f64, shapes: &Shapes) -> Shape {
-		let path = self.recipe.mouth;
-		let after = path.iter().position(|p| p.0 > ms).unwrap_or(path.len());
-		if after == path.len() { return *shapes.mouth(path[after - 1].1); }
-		let ((t0, a), (t1, b)) = (path[after - 1], path[after]);
-		shapes.mouth(a).mix(shapes.mouth(b), (ms - t0) / (t1 - t0))
-	}
-
 	// a sine round the mouth
 	fn round(&self, (level, decay): Tail, octave: f64, rise: f64, ms: f64) -> f64 {
 		if level == 0.0 { return 0.0; }
 		level * (octave * PI * self.phase).sin() * (ms / rise).min(1.0) * bell(ms, decay * self.setting.decay)
 	}
 
-	fn step(&mut self, bend: f64, shapes: &Shapes, noise: &mut Noise) -> f64 {
+	fn step(&mut self, bend: f64, movements: &Movements, noise: &mut Noise) -> f64 {
 		let ms = self.age as f64 / PER_MS;
-		let into = self.age % COEF_STEP;
+		let into = self.age % STEP;
 		// once the mouth has arrived it stays
-		let is_moving = self.recipe.mouth.last().is_some_and(|last| ms < last.0 + 1.0);
+		let movement = movements.of(self.recipe.mouth);
+		let is_moving = self.age < movement.end() * STEP;
 		if into == 0 {
 			self.from = self.to;
-			if is_moving { self.to = self.shape(ms + COEF_STEP as f64 / PER_MS, shapes).coefs(); }
+			if is_moving { self.to = movement.at(self.age / STEP + 1); }
 		}
 		let recipe = &self.recipe;
 		let decay = self.setting.decay;
@@ -209,11 +191,11 @@ impl Hit {
 			x += voice.level * BUZZES.lips.at(self.phase, hz) * (ms / 1.5).min(1.0) * bell(ms, voice.decay * decay);
 			lows = self.setting.weight * self.round(recipe.sub, 1.0, 8.0, ms) + self.round(recipe.body, 2.0, 1.0, ms);
 		}
-		let coefs = if is_moving { self.from.mix(&self.to, into as f64 / COEF_STEP as f64) } else { self.to };
+		let coefs = if is_moving { self.from.mix(&self.to, into as f64 / STEP as f64) } else { self.to };
 		let snap = 10f64.powf(recipe.snap.0 / 20.0 * bell(ms, recipe.snap.1));
 		let mut y = self.filter.step(x * self.level, &coefs) * snap;
 		if let Some(throat) = &mut self.throat {
-			y += self.level * throat.step(self.age, bend, recipe.sub.0 * self.setting.weight, shapes, noise);
+			y += self.level * throat.step(self.age, bend, recipe.sub.0 * self.setting.weight, movements, noise);
 		}
 		y = self.shelf.step(y);
 		lows *= self.level;
@@ -256,7 +238,7 @@ struct Roll {
 
 pub struct Engine {
 	pub settings: Settings,
-	shapes: Shapes,
+	movements: Movements,
 	noise:  Noise,
 	hits:   [Option<Hit>; HITS],
 	rolls:  [Option<Roll>; 2],		// the lips can roll and the tongue
@@ -268,7 +250,7 @@ impl Default for Engine {
 		std::sync::LazyLock::force(&BUZZES);
 		Engine {
 			settings: Settings::default(),
-			shapes: Shapes::new(),
+			movements: Movements::new(),
 			noise: Noise::new(),
 			hits: [const { None }; HITS],
 			rolls: [const { None }; 2],
@@ -383,13 +365,13 @@ impl Engine {
 		let stretch = (loose * 0.15 * noise.normal().clamp(-3.0, 3.0)).exp();
 		let factor = ((pitch + setting.tune) / 12.0).exp2();
 		let throat = (sound == Sound::Byah)
-			.then(|| Throat::new(440.0 * factor, velocity, CLOSING_MS * setting.decay, human, &self.shapes, noise));
+			.then(|| Throat::new(440.0 * factor, velocity, CLOSING_MS * setting.decay, human, &self.movements, noise));
 		let tail = |tail: Tail| if tail.0 == 0.0 { 0.0 } else { tail.1 };
 		let longest = recipe.voice.map_or(0.0, |voice| voice.decay)
 			.max(recipe.hiss.map_or(0.0, |air| air.decay * stretch))
 			.max(tail(recipe.sub))
 			.max(tail(recipe.body));
-		let start = self.shapes.mouth(recipe.mouth[0].1).coefs();
+		let start = self.movements.of(recipe.mouth).at(0);
 		Hit {
 			key,
 			sound,
@@ -422,7 +404,7 @@ impl Engine {
 		let mut y = 0.0;
 		for place in &mut self.hits {
 			let Some(hit) = place else { continue };
-			y += hit.step(self.settings.bend, &self.shapes, &mut self.noise);
+			y += hit.step(self.settings.bend, &self.movements, &mut self.noise);
 			if hit.is_over() { *place = None; }
 		}
 		(y / (1.0 + (y / ROOF).powi(4)).powf(0.25)) as f32

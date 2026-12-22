@@ -25,7 +25,7 @@ A beatboxer to play from a keyboard: a VST3 and CLAP instrument for 64-bit Windo
 - A knob takes effect at the next hit. Double-click a knob to put it back, hold shift to turn it finely.
 - Drag the window's edge or corner to resize it: everything in it scales along, and the size is saved with the project.
 - The button at the top right picks dark or light and the color of the controls. The choice is yours and not the project's: it is kept in `%APPDATA%\Glottis Boxer\look.json`, on Linux in `~/.config/Glottis Boxer/look.json`.
-- The recipes behind the sounds are in `src/kit.rs`.
+- The recipes behind the sounds are in `src/kit.rs`, and the mouth's shapes in `src/mouth.rs`. After a change to the shapes, `cargo test --lib store_movements -- --ignored` stores them for the plugin.
 
 ## Build
 
