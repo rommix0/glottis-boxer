@@ -58,6 +58,7 @@ def play(library, rate, notes, seconds):
     assert f.init(p) and f.activate(p, rate, 1, BLOCK) and f.start(p)
     latency = c.cast(f.extension(p, b'clap.latency'), c.POINTER(Latency)).contents.get(p)
     assert c.cast(f.extension(p, b'clap.params'), c.POINTER(Params)).contents.count(p) >= 53
+    assert f.extension(p, b'clap.gui'), 'no window'
     left, right = np.zeros(BLOCK, np.float32), np.zeros(BLOCK, np.float32)
     channels = (P * 2)(left.ctypes.data, right.ctypes.data)
     audio = Audio(c.addressof(channels), None, 2, 0, 0)

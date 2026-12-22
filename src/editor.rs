@@ -29,6 +29,7 @@ const REDRAW: Duration = Duration::from_millis(33);		// for the lit pads and aut
 const BAR:    f32 = 60.0;
 const GAP:    f32 = 12.0;
 const PAD:    f32 = 84.0;
+const KNOB_STEP: f32 = widgets::KNOB_HEIGHT + 5.0;
 const FADE:   f32 = 0.08;	// of a pad's light, each frame
 
 pub struct BoxerApp {
@@ -145,17 +146,19 @@ impl BoxerApp {
 
 	fn draw_sound(&self, ui: &Ui, rect: Rect, sound: Sound, setter: &ParamSetter) {
 		let colors = theme::colors(ui);
-		ui.painter().rect(rect, 10.0, colors.panel, Stroke::new(1.0, colors.border), StrokeKind::Inside);
-		self.draw_pad(ui, rect.with_max_y(rect.top() + PAD).shrink(8.0), sound);
 		let params = self.params.sound(sound);
 		let length = if sound.roll_speed().is_some() { "Speed" } else { "Decay" };
 		let mut knobs = vec![("Level", &params.level), (length, &params.decay), ("Bright", &params.bright)];
 		if sound.has_pitch() { knobs.extend([("Tune", &params.tune), ("Weight", &params.weight)]); }
+		// it ends under its last knob
+		let rect = rect.with_max_y(rect.top() + PAD + knobs.len() as f32 * KNOB_STEP + GAP + 5.0);
+		ui.painter().rect(rect, 10.0, colors.panel, Stroke::new(1.0, colors.border), StrokeKind::Inside);
+		self.draw_pad(ui, rect.with_max_y(rect.top() + PAD).shrink(8.0), sound);
 		let mut y = rect.top() + PAD + 6.0;
 		for (label, param) in knobs {
 			let place = Rect::from_min_size(pos2(rect.left(), y), vec2(rect.width(), widgets::KNOB_HEIGHT));
 			widgets::knob(ui, place, setter, param, label);
-			y = place.bottom() + 5.0;
+			y += KNOB_STEP;
 		}
 	}
 
