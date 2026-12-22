@@ -1,6 +1,6 @@
 // writes a pattern to a wav: cargo run --release --example render -- out.wav "B.t.K.t." [bpm] [humanize]
-// one character per 16th: B kick, K and P snares, t and s hats, d pop, 1 to 4 toms,
-// w byah, r tongue roll and b lip roll (- holds these), . rest
+// one character per 16th: B kick, K and P snares, t and s hats, a comma a soft t, d pop, 1 to 4 toms,
+// u, v and w byahs going up, r tongue roll and b lip roll (- holds these), . rest
 use glottis_boxer::engine::Engine;
 
 fn key_of(sound: char) -> Option<u8> {
@@ -8,7 +8,7 @@ fn key_of(sound: char) -> Option<u8> {
 		'B' => 36,
 		'K' => 38,
 		'P' => 40,
-		't' => 42,
+		't' | ',' => 42,
 		's' => 46,
 		'd' => 37,
 		'1' => 41,
@@ -17,6 +17,8 @@ fn key_of(sound: char) -> Option<u8> {
 		'4' => 47,
 		'b' => 33,
 		'r' => 34,
+		'u' => 52,
+		'v' => 55,
 		'w' => 57,
 		_ => return None,
 	})
@@ -31,11 +33,11 @@ fn main() {
 	engine.settings.humanize = number(4, 1.0);
 	let mut samples = Vec::new();
 	let mut held = None;
-	let steps = pattern.chars().filter(|c| !" |".contains(*c)).chain("....".chars());
+	let steps = pattern.chars().filter(|c| !c.is_whitespace() && *c != '|').chain("....".chars());
 	for c in steps {
 		if c != '-' { held.take().inspect(|&key| engine.let_go(key)); }
 		if let Some(key) = key_of(c) {
-			engine.press(key, 100.0 / 127.0);
+			engine.press(key, if c == ',' { 0.4 } else { 100.0 / 127.0 });
 			held = Some(key);
 		}
 		samples.extend((0..step).map(|_| engine.step()));

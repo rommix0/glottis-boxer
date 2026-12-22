@@ -4,6 +4,8 @@
 
 A beatboxer to play from a keyboard: a VST3 and CLAP instrument for 64-bit Windows. Every sound is synthesized: breath and voice through a moving mouth filter, with no samples.
 
+**[Listen to the demo](demos/demo.mp3?raw=true)** (32 seconds, MP3): every sound in one beat, straight from the synth with nothing added.
+
 | Key | Sound |
 |---|---|
 | 33 | Lip roll "brrr", as long as the key is held |
@@ -31,7 +33,7 @@ A beatboxer to play from a keyboard: a VST3 and CLAP instrument for 64-bit Windo
 - `python tools/build.py` builds the plugin into `dist/`.
 - `python tools/check_plugin.py [out.wav]` loads the built plugin as a DAW would and checks what it plays (needs NumPy).
 - `python tools/check_window.py [folder]` opens the built plugin's window at the scales DAWs use and checks that it is filled (needs NumPy and Pillow).
-- `cargo run --example render -- out.wav "B.t.K.t." 96` renders a pattern without a DAW.
+- `cargo run --example render -- out.wav "B.t.K.t." 96` renders a pattern without a DAW. The demo is `demos/demo.txt` at 100.
 
 To install, copy `dist/Glottis Boxer.vst3` to `C:\Program Files\Common Files\VST3`, or `dist/Glottis Boxer.clap` to `C:\Program Files\Common Files\CLAP`.
 
